@@ -114,7 +114,7 @@ class LabFab_NL_Source {
      */
     static function calendrier($evenement_id) {
         $erreurs = [];
-        foreach (['interne', 'publique', 'locale', 'base'] as $methode) {
+        foreach (['agenda', 'interne', 'publique', 'locale', 'base'] as $methode) {
             if (isset(self::$en_echec[$methode])) {
                 $erreurs[] = $methode . ' : ' . self::$en_echec[$methode];
                 continue;
@@ -124,12 +124,108 @@ class LabFab_NL_Source {
                 self::$methode = $methode;
                 return $resultat['ics'];
             }
-            self::$en_echec[$methode] = $resultat['erreur'];
+            if ($methode !== 'agenda') { // l'extension agenda peut manquer pour un seul événement
+                self::$en_echec[$methode] = $resultat['erreur'];
+            }
             $erreurs[] = $methode . ' : ' . $resultat['erreur'];
         }
         throw new RuntimeException(sprintf(
             "Impossible de lire les dates de l'événement n°%d (%s). Utilisez « Tester la lecture des dates » "
             . 'sur la page Newsletter → LabFab automatique pour le diagnostic.', $evenement_id, implode(' ; ', $erreurs)));
+    }
+
+    /**
+     * 0. Lecture exacte des champs de l'extension « Agenda LABFAB », comme le fait l'extension
+     * « LabFab – Blocs Newsletter » (blocs lfnb) : _evenement_date_type (single | multiple |
+     * recurrence), _evenement_dates (dates AAAA-MM-JJ), _evenement_recurrence (start, end, freq,
+     * interval), _evenement_horaire_type (plage | precis), _evenement_horaires (debut, fin, precis),
+     * _evenement_lieu et _evenement_antennes (identifiants d'utilisateurs).
+     *
+     * Un événement à plusieurs dates est traité comme allant de sa première à sa dernière date.
+     */
+    static function calendrier_agenda($evenement_id) {
+        $metas = (array) get_post_meta($evenement_id);
+        if (!isset($metas['_evenement_date_type']) && !isset($metas['_evenement_dates'])) {
+            return ['ok' => false, 'erreur' => 'pas de champs de l\'extension agenda pour cet événement'];
+        }
+        $dates = self::dates_agenda($evenement_id);
+        if (!$dates) {
+            return ['ok' => true, 'ics' => null];
+        }
+        $horaires = self::meta($metas, '_evenement_horaires');
+        $debut_h = $fin_h = null;
+        if (is_array($horaires)) {
+            if (self::meta($metas, '_evenement_horaire_type') === 'precis') {
+                $debut_h = self::reconnaitre_heure((string) ($horaires['precis'] ?? ''));
+            } else {
+                $debut_h = self::reconnaitre_heure((string) ($horaires['debut'] ?? ''));
+                $fin_h = self::reconnaitre_heure((string) ($horaires['fin'] ?? ''));
+            }
+        }
+        $lieu = self::lieu_lisible(self::meta($metas, '_evenement_lieu'));
+        if (!$lieu) {
+            $lieu = self::antennes_agenda($evenement_id) ?: null;
+        }
+        $premiere = reset($dates);
+        $derniere = end($dates);
+        self::$base_trouvees++;
+        return ['ok' => true, 'ics' => self::ics([
+            'debut' => $premiere . ($debut_h ? ' ' . $debut_h : ''),
+            'fin' => $derniere . ($debut_h ? ' ' . ($fin_h ?? $debut_h) : ''),
+            'journee' => $debut_h === null,
+            'lieu' => $lieu,
+        ])];
+    }
+
+    private static function meta(array $metas, $cle) {
+        return isset($metas[$cle][0]) ? maybe_unserialize($metas[$cle][0]) : '';
+    }
+
+    /** Toutes les dates (AAAA-MM-JJ, triées) d'un événement de l'agenda, quel que soit son type. */
+    static function dates_agenda($evenement_id) {
+        if (function_exists('lfnb_event_dates')) {
+            return lfnb_event_dates($evenement_id); // même calcul que les blocs de la lettre
+        }
+        $type = get_post_meta($evenement_id, '_evenement_date_type', true);
+        $dates = get_post_meta($evenement_id, '_evenement_dates', true);
+        $rec = get_post_meta($evenement_id, '_evenement_recurrence', true);
+        $out = [];
+        if ($type === 'recurrence') {
+            $pas = ['daily' => 'day', 'weekly' => 'week', 'monthly' => 'month'];
+            if (is_array($rec) && !empty($rec['start']) && isset($pas[$rec['freq'] ?? 'weekly'])) {
+                $tz = wp_timezone();
+                $cur = DateTimeImmutable::createFromFormat('!Y-m-d', $rec['start'], $tz);
+                $fin = DateTimeImmutable::createFromFormat('!Y-m-d', !empty($rec['end']) ? $rec['end'] : $rec['start'], $tz);
+                $intervalle = max(1, (int) ($rec['interval'] ?? 1));
+                for ($n = 0; $cur && $fin && $cur <= $fin && $n < 400; $n++) {
+                    $out[] = $cur->format('Y-m-d');
+                    $cur = $cur->modify('+' . $intervalle . ' ' . $pas[$rec['freq'] ?? 'weekly']);
+                }
+            }
+        } else {
+            $dates = is_array($dates) ? $dates : [];
+            $out = $type === 'multiple' ? $dates : array_slice($dates, 0, 1); // « single » : la première date
+        }
+        $out = array_values(array_unique(array_filter($out, function ($d) {
+            return is_string($d) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $d);
+        })));
+        sort($out);
+        return $out;
+    }
+
+    /** Noms des antennes (utilisateurs) d'un événement de l'agenda, séparés par des virgules. */
+    static function antennes_agenda($evenement_id) {
+        if (function_exists('lfnb_event_antennes')) {
+            return implode(', ', lfnb_event_antennes($evenement_id));
+        }
+        $noms = [];
+        foreach ((array) get_post_meta($evenement_id, '_evenement_antennes', true) as $id) {
+            $u = is_numeric($id) ? get_userdata((int) $id) : null;
+            if ($u) {
+                $noms[] = $u->display_name;
+            }
+        }
+        return implode(', ', $noms);
     }
 
     /** 1. Appel direct de l'export calendrier, à l'intérieur de WordPress. */
@@ -454,7 +550,7 @@ class LabFab_NL_Source {
     }
 
     /** Lieu : texte, ou identifiant(s) de page(s) liée(s) (ex. les antennes) dont on prend le titre. */
-    private static function lieu_lisible($valeur) {
+    static function lieu_lisible($valeur) {
         $ids = is_array($valeur) ? $valeur : (is_numeric($valeur) ? [$valeur] : null);
         if ($ids === null) {
             $texte = is_scalar($valeur) ? trim((string) $valeur) : '';

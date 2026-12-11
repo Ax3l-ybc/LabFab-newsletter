@@ -30,7 +30,11 @@ function wp_parse_url($u) { return parse_url($u); }
 function add_query_arg($k, $v, $u) { return $u . (str_contains($u, '?') ? '&' : '?') . $k . '=' . $v; }
 function is_wp_error($x) { return $x instanceof WP_Error; }
 $GLOBALS['meta'] = [];          // champs des événements : id => [clé => valeur]
-function get_post_meta($id) { return array_map(fn($v) => [is_array($v) ? serialize($v) : $v], $GLOBALS['meta'][$id] ?? []); }
+function get_post_meta($id, $cle = '', $unique = false) {
+    if ($cle !== '') { $v = $GLOBALS['meta'][$id][$cle] ?? ''; return $unique ? $v : [$v]; }
+    return array_map(fn($v) => [is_array($v) ? serialize($v) : $v], $GLOBALS['meta'][$id] ?? []);
+}
+function get_userdata($id) { $noms = [5 => 'IMT Atlantique', 6 => 'Edulab Pasteur']; return isset($noms[$id]) ? (object) ['display_name' => $noms[$id]] : false; }
 function maybe_unserialize($v) { return is_string($v) && preg_match('/^a:\d+:/', $v) ? unserialize($v) : $v; }
 function get_the_title($p) { $id = is_object($p) ? $p->ID : $p; return [12 => 'Edulab Rennes 2', 13 => 'IMT Atlantique'][$id] ?? ''; }
 function wp_timezone() { return new DateTimeZone('Europe/Paris'); }
@@ -203,50 +207,57 @@ foreach ($cas as $nom => list($champs, $contenu, $attendu)) {
 }
 $GLOBALS['contenu'] = [];
 
-echo "\nChamps « cachés » de l'extension agenda de labfab.fr (_evenement_…), formats possibles\n";
-$techniques = ['_edit_lock' => '1763470000:1', '_edit_last' => '1', '_thumbnail_id' => '2001',
-    '_yoast_wpseo_estimated-reading-time-minutes' => '2', 'cmplz_hide_cookiebanner' => ''];
+echo "\nExtension agenda de labfab.fr : champs _evenement_… (format réel, d'après les blocs lfnb)\n";
+$techniques = ['_edit_lock' => '1763470000:1', '_thumbnail_id' => '2001', 'cmplz_hide_cookiebanner' => ''];
 $cas = [
-    'liste de dates + horaires début/fin' => [['_evenement_date_type' => 'unique', '_evenement_dates' => ['2026-12-09'],
-        '_evenement_horaire_type' => 'plage', '_evenement_horaires' => ['debut' => '10:00', 'fin' => '12:30'], '_evenement_lieu' => 'Edulab Rennes 2'],
-        'mer. 9 déc., 10h – 12h30 — Edulab Rennes 2'],
-    'date JJ/MM/AAAA + horaires en texte' => [['_evenement_dates' => '09/12/2026', '_evenement_horaires' => '10h - 12h30'], 'mer. 9 déc., 10h – 12h30'],
-    'plage de dates en texte' => [['_evenement_date_type' => 'plage', '_evenement_dates' => '19/10/2026 - 20/10/2026'], 'lun. 19 oct. → mar. 20 oct.'],
-    'plage « du … au … » et horaires « de … à … »' => [['_evenement_dates' => 'du 2026-10-19 au 2026-10-20', '_evenement_horaires' => 'de 10:00 à 18:00'],
-        'lun. 19 oct. → mar. 20 oct.'],
-    'dates ACF en liste de séances' => [['_evenement_dates' => [['date' => '20261014', 'heure_debut' => '10:00:00', 'heure_fin' => '12:00:00']]],
-        'mer. 14 oct., 10h – 12h'],
-    'antennes liées, sans lieu' => [['_evenement_dates' => ['2026-09-26'], '_evenement_horaires' => ['13:00', '19:00'],
-        '_evenement_antennes' => ['12', '13'], '_evenement_lieu' => ''], 'sam. 26 sept., 13h – 19h — Edulab Rennes 2, IMT Atlantique'],
-    'le lieu passe avant les antennes' => [['_evenement_antennes' => ['13'], '_evenement_lieu' => 'Edulab Rennes 2', '_evenement_dates' => ['2026-12-09']],
-        'mer. 9 déc. — Edulab Rennes 2'],
-    'champs techniques seuls : pas de date' => [[], 'rien'],
+    'date unique, horaires en plage, lieu' => [['_evenement_date_type' => 'single', '_evenement_dates' => ['2026-12-09'],
+        '_evenement_horaire_type' => 'plage', '_evenement_horaires' => ['debut' => '10:00', 'fin' => '12:30', 'precis' => ''],
+        '_evenement_lieu' => 'Edulab Rennes 2'], 'mer. 9 déc., 10h – 12h30 — Edulab Rennes 2'],
+    '« single » avec plusieurs dates : seule la première compte' => [['_evenement_date_type' => 'single', '_evenement_dates' => ['2026-10-19', '2026-10-25'],
+        '_evenement_horaire_type' => 'plage', '_evenement_horaires' => ['debut' => '10:00', 'fin' => '18:00']], 'lun. 19 oct., 10h – 18h'],
+    'dates multiples (ex. Les ateliers de novembre), heure précise' => [['_evenement_date_type' => 'multiple', '_evenement_dates' => ['2026-11-26', '2026-11-05', '2026-11-12'],
+        '_evenement_horaire_type' => 'precis', '_evenement_horaires' => ['precis' => '16:00']], 'jeu. 5 nov. → jeu. 26 nov.'],
+    'récurrence toutes les 2 semaines' => [['_evenement_date_type' => 'recurrence', '_evenement_dates' => [],
+        '_evenement_recurrence' => ['start' => '2026-10-07', 'end' => '2026-11-10', 'freq' => 'weekly', 'interval' => 2]], 'mer. 7 oct. → mer. 4 nov.'],
+    'sans lieu : noms des antennes (utilisateurs)' => [['_evenement_date_type' => 'single', '_evenement_dates' => ['2026-09-26'],
+        '_evenement_horaires' => ['debut' => '13:00', 'fin' => '19:00'], '_evenement_lieu' => '', '_evenement_antennes' => ['5', '6', '99']],
+        'sam. 26 sept., 13h – 19h — IMT Atlantique, Edulab Pasteur'],
+    'aucune date : « sans date »' => [['_evenement_date_type' => 'multiple', '_evenement_dates' => []], 'rien'],
 ];
 foreach ($cas as $nom => list($champs, $attendu)) {
     remise_a_zero();
-    update_option('labfab_newsletter_appel_interne_interdit', 1);
     $GLOBALS['reseau'] = ['publique' => 503, 'locale' => 503];
     $GLOBALS['meta'] = [$i => $techniques + $champs];
     $ics = LabFab_NL_Source::calendrier($i);
     $lu = $ics ? LabFab_NL_Contenu::lire_ics($ics, $tz) : null;
     $obtenu = $lu ? implode(', ', array_filter(LabFab_NL_Contenu::affichage_dates($lu))) . ($lu['lieu'] ? ' — ' . $lu['lieu'] : '') : 'rien';
-    verifier($nom, $obtenu === $attendu, $obtenu);
+    verifier($nom, $obtenu === $attendu && LabFab_NL_Source::$methode === 'agenda', $obtenu . ' / ' . LabFab_NL_Source::$methode);
     $i++;
 }
-
-
-remise_a_zero();
-update_option('labfab_newsletter_appel_interne_interdit', 1);
-$GLOBALS['meta'] = [2004 => ['sous_titre' => 'Ateliers'], 1993 => ['date_debut' => '20261209', 'heure_debut' => '10:00']];
-$evts = LabFab_NL_Source::evenements();
-verifier('événement sans champ de date : « sans date »', $evts[0]['ics'] === null && $evts[1]['ics'] !== null);
-verifier('champs utilisés notés pour le diagnostic', LabFab_NL_Source::$base_champs === ['date_debut', 'heure_debut'], json_encode(LabFab_NL_Source::$base_champs));
+verifier('aucune requête réseau ni appel de l\'export calendrier', $GLOBALS['http'] === [] && $GLOBALS['appels_internes'] === 0);
 
 remise_a_zero();
-update_option('labfab_newsletter_appel_interne_interdit', 1);
-$GLOBALS['meta'] = [2004 => ['sous_titre' => 'Ateliers'], 1993 => ['texte' => 'bonjour']];
-try { LabFab_NL_Source::evenements(); $msg = ''; } catch (RuntimeException $e) { $msg = $e->getMessage(); }
-verifier('aucune date reconnue nulle part : erreur, pas une lettre sans dates', str_contains($msg, 'aucune date n\'a été reconnue'), $msg);
+$GLOBALS['meta'] = [$i => ['date_debut' => '20261209']];
+LabFab_NL_Source::calendrier($i);
+verifier('événement sans champs agenda : les autres méthodes prennent le relais', LabFab_NL_Source::$methode === 'interne');
+remise_a_zero();
+$GLOBALS['meta'] = [1 => ['sous_titre' => 'x'], 2 => ['_evenement_date_type' => 'single', '_evenement_dates' => ['2026-12-09']]];
+LabFab_NL_Source::$methode = '';
+$GLOBALS['route'] = false; $GLOBALS['reseau'] = ['publique' => 503, 'locale' => 503];
+LabFab_NL_Source::calendrier(1);
+LabFab_NL_Source::calendrier(2);
+verifier('un événement sans champs agenda ne désactive pas la méthode pour les suivants', LabFab_NL_Source::$methode === 'agenda');
+
+echo "\nExtension « LabFab – Blocs Newsletter » active : ses fonctions sont réutilisées\n";
+if (!function_exists('lfnb_event_dates')) { // déclarées ici seulement (sinon PHP les définit dès le chargement du fichier)
+    function lfnb_event_dates($id) { return ['2027-01-15']; }
+    function lfnb_event_antennes($id) { return ['Labfab MakeMe']; }
+}
+remise_a_zero();
+$GLOBALS['meta'] = [$i => ['_evenement_date_type' => 'single', '_evenement_dates' => ['2026-12-09'], '_evenement_horaires' => ['debut' => '18:00']]];
+$lu = LabFab_NL_Contenu::lire_ics(LabFab_NL_Source::calendrier($i), $tz);
+verifier('mêmes dates et antennes que les blocs de la lettre', implode(', ', array_filter(LabFab_NL_Contenu::affichage_dates($lu))) . ' — ' . $lu['lieu'] === 'ven. 15 janv., 18h — Labfab MakeMe',
+    implode(', ', array_filter(LabFab_NL_Contenu::affichage_dates($lu))) . ' — ' . $lu['lieu']);
 
 echo "\n$ok réussis, $ko échoués\n";
 exit($ko ? 1 : 0);

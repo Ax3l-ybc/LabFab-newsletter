@@ -174,7 +174,7 @@ Newsletter::instance()->templates[50] = (object) ['id' => 50, 'editor' => 2, 'ty
         . bloc_template(['block_id' => 'lfnb-titre-section', 'title' => 'Ce qui s\'est passé en {mois_precedent}'])
         . bloc_template(['block_id' => 'lfnb-articles-requete', 'period' => 'custom', 'date_from' => '{debut_mois_precedent}', 'date_to' => '{fin_mois_precedent}'])
         . bloc_template(['block_id' => 'lfnb-titre-section', 'title' => 'À venir en {mois}'])
-        . bloc_template(['block_id' => 'lfnb-articles-requete', 'period' => 'custom', 'date_from' => '2026-11-01', 'date_to' => '2026-11-30', 'max' => '3'])
+        . bloc_template(['block_id' => 'lfnb-articles-requete', 'period' => 'upcoming', 'date_from' => '', 'date_to' => '', 'max' => '3'])
         . bloc_template(['block_id' => 'lfnb-pied'])
         . '</body></html>'];
 
@@ -261,10 +261,10 @@ verifier('titres du template réglés', $e && str_contains($e->message, 'À veni
 verifier('période du bloc de contenu : décembre', $e && str_contains($e->message, '<li>Atelier Presse DIY (mer. 9 déc.)</li>'));
 $periodes = [];
 if ($e && preg_match_all('/data-json="(.*?)"/', $e->message, $m)) {
-    foreach ($m[1] as $j) { $o = json_decode(base64_decode(html_entity_decode($j)), true); if (isset($o['date_from'])) $periodes[] = $o['date_from'] . '→' . $o['date_to']; }
+    foreach ($m[1] as $j) { $o = json_decode(base64_decode(html_entity_decode($j)), true); if (isset($o['date_from'])) $periodes[] = $o['period'] . ' ' . $o['date_from'] . '→' . $o['date_to']; }
 }
-verifier('périodes réglées : mois précédent, puis mois de la lettre (la période fixe du template est remplacée)',
-    $periodes === ['2026-11-01→2026-11-30', '2026-12-01→2026-12-31'], implode(' ; ', $periodes));
+verifier('périodes réglées en « custom » : mois précédent, puis mois de la lettre (« upcoming » du template remplacé)',
+    $periodes === ['custom 2026-11-01→2026-11-30', 'custom 2026-12-01→2026-12-31'], implode(' ; ', $periodes));
 verifier('aucun mot-clé {…} de l\'addon oublié', $e && !preg_match('/\{(mois|annee|mois_precedent|edito|debut_mois|fin_mois)[a-z_]*\}/', $e->message));
 verifier('texte d\'aperçu du template réglé', $e && ($e->options['preheader'] ?? '') === 'Les rendez-vous de décembre');
 verifier('contient l\'édito (échappé)', $e && str_contains($e->message, 'Bonjour à toutes et tous !<br><br>Bonne lecture &lt;3'));

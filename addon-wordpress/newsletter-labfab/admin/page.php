@@ -140,7 +140,7 @@ $libelles = [
     <?php if ($diagnostic !== null) :
         $lignes_diag = $diagnostic['lignes'];
         $erreurs = array_filter(array_column($lignes_diag, 'erreur'));
-        $methodes = ['interne' => 'export calendrier (interne)', 'publique' => 'adresse publique',
+        $methodes = ['agenda' => 'extension agenda', 'interne' => 'export calendrier (interne)', 'publique' => 'adresse publique',
             'locale' => 'adresse locale', 'base' => 'champs de l\'événement'];
         $par_base = in_array('base', array_column($lignes_diag, 'methode'), true);
         $aucune_date = $par_base && !$diagnostic['base_trouvees'] && !in_array('interne', array_column($lignes_diag, 'methode'), true);

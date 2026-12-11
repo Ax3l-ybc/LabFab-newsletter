@@ -171,6 +171,12 @@ class LabFab_Newsletter_Addon extends NewsletterAddon {
      *    {debut_mois_precedent} pour une rubrique « Ce qui s'est passé »).
      */
     static function regler_bloc(array $options, array $valeurs) {
+        // Bloc de contenu « Articles (requête) » des blocs lfnb : sa période doit être « custom »
+        // pour utiliser date_from / date_to (« upcoming », « this_month » et « next_month » partent
+        // de la date du jour, pas du mois de la lettre).
+        if (isset($options['period']) && array_key_exists('date_from', $options)) {
+            $options['period'] = 'custom';
+        }
         foreach ($options as $cle => $valeur) {
             if (is_array($valeur)) {
                 $options[$cle] = self::regler_bloc($valeur, $valeurs);
