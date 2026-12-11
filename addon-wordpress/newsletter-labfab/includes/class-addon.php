@@ -54,9 +54,8 @@ class LabFab_Newsletter_Addon extends NewsletterAddon {
             'heure_envoi' => 9,
             'email_test' => get_option('admin_email'),
             'sujet' => 'La lettre du LabFab – {mois} {annee}',
-            'logo_url' => 'https://raw.githubusercontent.com/Ax3l-ybc/LabFab-newsletter/main/assets/logo-labfab.png',
             'edito' => '',
-            'modele_id' => 0,
+            'template_id' => 0,
         ];
     }
 
@@ -110,7 +109,6 @@ class LabFab_Newsletter_Addon extends NewsletterAddon {
     }
 
     private function calculer_contenu($mois) {
-        $r = $this->reglages();
         $p = LabFab_NL_Contenu::periode($mois);
         $c = LabFab_NL_Contenu::construire(
             LabFab_NL_Source::articles($p['debut_passe'], $p['fin_passe']),
@@ -119,93 +117,115 @@ class LabFab_Newsletter_Addon extends NewsletterAddon {
             current_datetime()->format('Y-m-d'),
             wp_timezone()
         );
-        $c['logo_url'] = $r['logo_url'];
-        $c['edito'] = trim($r['edito']) !== '' ? LabFab_NL_Contenu::edito_en_html($r['edito']) : '';
-        $c['sujet'] = strtr($r['sujet'], ['{mois}' => $c['mois'], '{annee}' => $c['annee']]);
         return $c;
     }
 
     /** Le moteur de blocs (« composer ») de The Newsletter Plugin est-il disponible ? */
     static function blocs_disponibles() {
         return class_exists('NewsletterComposer') && method_exists('NewsletterComposer', 'update_email_message')
-            && method_exists(NewsletterComposer::instance(), 'render_block')
+            && method_exists('NewsletterComposer', 'extract_composer_options')
             && method_exists(NewsletterComposer::instance(), 'regenerate_blocks');
     }
 
-    /** Lettres faites dans l'éditeur par blocs, qui peuvent servir de modèle (les plus récentes d'abord). */
-    function modeles_possibles() {
+    /** Templates de Newsletter → Templates (les plus récents d'abord). */
+    function templates_possibles() {
         global $wpdb;
-        return (array) $wpdb->get_results($wpdb->prepare('select id, subject, status from ' . NEWSLETTER_EMAILS_TABLE
-            . " where editor=%d and type='message' order by id desc limit 50", TNP_Email::EDITOR_COMPOSER));
+        return (array) $wpdb->get_results("select id, subject from " . NEWSLETTER_EMAILS_TABLE
+            . " where type='composer_template' order by id desc limit 50");
     }
 
-    /** Lettre modèle choisie dans les réglages, ou null (mise en page par défaut). */
-    function modele() {
-        $id = (int) $this->reglages()['modele_id'];
-        if (!$id) {
-            return null;
-        }
-        $email = Newsletter::instance()->get_email($id);
+    /** Template choisi dans les réglages, ou null s'il n'y en a pas (ou s'il a été supprimé). */
+    function template() {
+        $id = (int) $this->reglages()['template_id'];
+        $email = $id ? Newsletter::instance()->get_email($id) : null;
         return ($email && (int) $email->editor === TNP_Email::EDITOR_COMPOSER) ? $email : null;
     }
 
     /**
-     * Construit la lettre du mois $mois.
+     * Valeurs que l'addon glisse dans le template pour le mois de la lettre.
      *
-     * Avec le moteur de blocs : on recalcule chaque bloc de la lettre modèle (ou de la mise en page
-     * par défaut) pour ce mois. La lettre obtenue reste modifiable dans l'éditeur par blocs.
-     * Sinon : modèle HTML fixe (templates/lettre.php).
-     *
-     * @return array{message:string, editor:int, options:array}|null null si un bloc a demandé
-     *         de ne pas envoyer de lettre.
+     * Dans les champs texte des blocs : {mois}, {annee}, {mois_precedent}, {annee_mois_precedent}, {edito}.
+     * Dans les champs de date : {debut_mois}, {fin_mois}, {debut_mois_precedent}, {fin_mois_precedent}.
      */
-    function construire($mois, array $c) {
-        if (!self::blocs_disponibles()) {
-            return ['message' => $this->rendre($c), 'editor' => TNP_Email::EDITOR_HTML, 'options' => ['labfab_mois' => $mois]];
-        }
-        $moteur = NewsletterComposer::instance();
-        $contexte = ['type' => 'labfab', 'labfab_mois' => $mois];
-        $options = ['composer_width' => 600, 'composer_background' => LabFab_NL_Blocs::FOND];
-        $modele = $this->modele();
-        if ($modele) {
-            foreach ((array) $modele->options as $cle => $valeur) {
-                if (strpos($cle, 'composer_') === 0) {
-                    $options[$cle] = $valeur;
-                }
-            }
-            $resultat = $moteur->regenerate_blocks($modele->message, $contexte, NewsletterComposer::extract_composer_options($modele));
-            if ($resultat === false || is_wp_error($resultat)) {
-                return null;
-            }
-            $html = $resultat['content'];
-        } else {
-            $html = '';
-            foreach (LabFab_NL_Blocs::PAR_DEFAUT as $bloc) {
-                ob_start();
-                $sortie = $moteur->render_block($bloc, true, [], $contexte, ['width' => 600]);
-                $rendu = ob_get_clean();
-                if (is_array($sortie) && (!empty($sortie['stop']) || !empty($sortie['return_empty_message']))) {
-                    return null;
-                }
-                if (is_array($sortie) && !empty($sortie['skip'])) {
-                    continue;
-                }
-                $html .= $rendu;
-            }
-        }
-        $options['preheader'] = $c['preheader'];
-        $options['labfab_mois'] = $mois;
-        $lettre = new stdClass();
-        $lettre->subject = $c['sujet'];
-        $lettre->options = $options;
-        NewsletterComposer::update_email_message($lettre, $html);
-        return ['message' => $lettre->message, 'editor' => TNP_Email::EDITOR_COMPOSER, 'options' => $options];
+    function valeurs_du_mois($mois) {
+        $p = LabFab_NL_Contenu::periode($mois);
+        $edito = $this->reglages()['edito'];
+        return [
+            '{mois}' => LabFab_NL_Contenu::nom_mois($p['mois']),
+            '{annee}' => substr($p['mois'], 0, 4),
+            '{mois_precedent}' => LabFab_NL_Contenu::nom_mois($p['debut_passe']),
+            '{annee_mois_precedent}' => substr($p['debut_passe'], 0, 4),
+            '{debut_mois}' => $p['mois'],
+            '{fin_mois}' => $p['fin_mois'],
+            '{debut_mois_precedent}' => $p['debut_passe'],
+            '{fin_mois_precedent}' => $p['fin_passe'],
+            '{edito}' => trim($edito) !== '' ? LabFab_NL_Contenu::edito_en_html($edito) : '',
+        ];
     }
 
-    function rendre(array $c) {
-        ob_start();
-        include LABFAB_NL_DIR . '/templates/lettre.php';
-        return ob_get_clean();
+    /**
+     * Règle les réglages d'un bloc du template pour le mois de la lettre :
+     *  - les mots-clés ({mois}…) sont remplacés dans tous les champs texte ;
+     *  - les champs « date_from » / « date_to » (période d'un bloc de contenu) reçoivent le premier
+     *    et le dernier jour du mois de la lettre, sauf s'ils contiennent un mot-clé (ex.
+     *    {debut_mois_precedent} pour une rubrique « Ce qui s'est passé »).
+     */
+    static function regler_bloc(array $options, array $valeurs) {
+        foreach ($options as $cle => $valeur) {
+            if (is_array($valeur)) {
+                $options[$cle] = self::regler_bloc($valeur, $valeurs);
+            } elseif (is_string($valeur) && strpos($valeur, '{') !== false) {
+                $options[$cle] = strtr($valeur, $valeurs);
+            } elseif ($cle === 'date_from') {
+                $options[$cle] = $valeurs['{debut_mois}'];
+            } elseif ($cle === 'date_to') {
+                $options[$cle] = $valeurs['{fin_mois}'];
+            }
+        }
+        return $options;
+    }
+
+    /**
+     * Construit la lettre du mois $mois à partir du template choisi : chaque bloc est réglé pour le
+     * mois (voir regler_bloc), puis The Newsletter Plugin recalcule tous les blocs avec leur propre
+     * code. La lettre obtenue reste modifiable dans l'éditeur par blocs.
+     *
+     * @return array{message:string, options:array, sujet:string}|null null si un bloc du template a
+     *         demandé de ne pas envoyer de lettre.
+     * @throws RuntimeException sans template ou sans éditeur par blocs.
+     */
+    function construire($mois) {
+        if (!self::blocs_disponibles()) {
+            throw new RuntimeException("L'éditeur par blocs de The Newsletter Plugin n'est pas disponible.");
+        }
+        $template = $this->template();
+        if (!$template) {
+            throw new RuntimeException('Aucun template choisi : choisissez-en un dans Newsletter → LabFab automatique → Réglages.');
+        }
+        $valeurs = $this->valeurs_du_mois($mois);
+        $html = preg_replace_callback('/data-json="(.*?)"/s', function ($m) use ($valeurs) {
+            $options = json_decode(base64_decode(html_entity_decode($m[1], ENT_QUOTES, 'UTF-8')), true);
+            if (!is_array($options)) {
+                return $m[0];
+            }
+            $options = self::regler_bloc($options, $valeurs);
+            return 'data-json="' . esc_attr(base64_encode(wp_json_encode($options, JSON_HEX_TAG | JSON_HEX_AMP))) . '"';
+        }, (string) $template->message);
+
+        $resultat = NewsletterComposer::instance()->regenerate_blocks($html,
+            ['type' => 'labfab', 'labfab_mois' => $mois, 'last_run' => 0], NewsletterComposer::extract_composer_options($template));
+        if ($resultat === false || is_wp_error($resultat)) {
+            return null;
+        }
+
+        $options = self::regler_bloc((array) $template->options, $valeurs); // texte d'aperçu, réglages généraux…
+        $options['labfab_mois'] = $mois;
+        $sujet = trim($this->reglages()['sujet']) !== '' ? $this->reglages()['sujet'] : (string) $template->subject;
+        $lettre = new stdClass();
+        $lettre->subject = strtr($sujet, $valeurs);
+        $lettre->options = $options;
+        NewsletterComposer::update_email_message($lettre, $resultat['content']);
+        return ['message' => $lettre->message, 'options' => $options, 'sujet' => $lettre->subject];
     }
 
     /**
@@ -301,18 +321,25 @@ class LabFab_Newsletter_Addon extends NewsletterAddon {
                 . 'Mettez-la en pause ou supprimez-la dans Newsletter → Newsletters avant d\'en programmer une autre.'];
         }
 
-        try {
-            $c = $this->contenu($mois);
-        } catch (Exception $e) {
-            $entree = $this->noter($mois, ['resultat' => 'erreur', 'declencheur' => $declencheur,
-                'message' => $e->getMessage()]);
-            $this->notifier("Erreur : la newsletter de $mois n'a pas pu être préparée",
-                $e->getMessage() . "\n\nElle sera retentée demain. Vous pouvez aussi la préparer à la main : "
-                . admin_url('admin.php?page=' . self::PAGE));
+        if (!$this->template()) {
+            $message = 'Aucun template choisi : choisissez-en un dans Newsletter → LabFab automatique → Réglages.';
+            $entree = $this->noter($mois, ['resultat' => 'erreur', 'declencheur' => $declencheur, 'message' => $message]);
+            $this->notifier("Erreur : la newsletter de $mois n'a pas pu être préparée", $message);
             return $entree;
         }
 
-        if (!$c['a_envoyer']) {
+        // Vérification du contenu (articles et événements), pour la règle « pas de lettre s'il n'y a rien ».
+        // Si les dates ne peuvent pas être lues, on prépare quand même la lettre, mais en brouillon.
+        $c = null;
+        $doute = '';
+        try {
+            $c = $this->contenu($mois);
+        } catch (Exception $e) {
+            $doute = 'Le contenu n\'a pas pu être vérifié (' . $e->getMessage() . ').';
+        }
+        $nom = LabFab_NL_Contenu::nom_mois($mois . '-01') . ' ' . substr($mois, 0, 4);
+
+        if ($c && !$c['a_envoyer']) {
             $entree = $this->noter($mois, ['resultat' => 'rien', 'declencheur' => $declencheur,
                 'message' => 'Rien ne s\'est passé en ' . $c['mois_precedent'] . ' et aucun événement n\'est prévu en '
                     . $c['mois'] . ' : pas de lettre.', 'resume' => self::resume($c)]);
@@ -322,11 +349,19 @@ class LabFab_Newsletter_Addon extends NewsletterAddon {
             return $entree;
         }
 
-        $construite = $this->construire($mois, $c);
+        $resume = $c ? self::resume($c) : 'Contenu non vérifié.';
+        try {
+            $construite = $this->construire($mois);
+        } catch (Exception $e) {
+            $entree = $this->noter($mois, ['resultat' => 'erreur', 'declencheur' => $declencheur, 'message' => $e->getMessage()]);
+            $this->notifier("Erreur : la newsletter de $nom n'a pas pu être préparée", $e->getMessage()
+                . "\n\nElle sera retentée demain. Vous pouvez aussi la préparer à la main : " . admin_url('admin.php?page=' . self::PAGE));
+            return $entree;
+        }
         if ($construite === null) {
             $entree = $this->noter($mois, ['resultat' => 'rien', 'declencheur' => $declencheur,
-                'message' => 'Un bloc de la lettre modèle a demandé de ne pas envoyer de lettre ce mois-ci.', 'resume' => self::resume($c)]);
-            $this->notifier('Pas de newsletter pour ' . $c['mois'] . ' ' . $c['annee'], $entree['message']);
+                'message' => 'Un bloc du template a demandé de ne pas envoyer de lettre ce mois-ci.', 'resume' => $resume]);
+            $this->notifier('Pas de newsletter pour ' . $nom, $entree['message']);
             return $entree;
         }
 
@@ -336,16 +371,20 @@ class LabFab_Newsletter_Addon extends NewsletterAddon {
             $mode = 'brouillon';
             $note = ' La date d\'envoi prévue étant dépassée, la lettre a été créée en brouillon.';
         }
+        if ($mode === 'programmer' && $doute) {
+            $mode = 'brouillon';
+            $note = ' ' . $doute . ' Elle a donc été créée en brouillon : relisez-la avant de l\'envoyer.';
+        }
 
         $newsletter = Newsletter::instance();
         $requete = "select * from " . NEWSLETTER_USERS_TABLE . " where status='C'";
         global $wpdb;
         $email = $newsletter->save_email([
-            'subject' => $c['sujet'],
+            'subject' => $construite['sujet'],
             'message' => $construite['message'],
             'message_text' => NewsletterModuleBase::get_email_default_text_part(),
             'type' => 'message',
-            'editor' => $construite['editor'],
+            'editor' => TNP_Email::EDITOR_COMPOSER,
             'status' => $mode === 'programmer' ? TNP_Email::STATUS_SENDING : TNP_Email::STATUS_DRAFT,
             'send_on' => $mode === 'programmer' ? $envoi->getTimestamp() : current_datetime()->getTimestamp(),
             'track' => $newsletter->get_option('track'),
@@ -376,10 +415,10 @@ class LabFab_Newsletter_Addon extends NewsletterAddon {
 
         $entree = $this->noter($mois, ['resultat' => $mode === 'programmer' ? 'programmee' : 'brouillon',
             'declencheur' => $declencheur, 'email_id' => (int) $email->id, 'message' => $message,
-            'resume' => self::resume($c)]);
+            'resume' => $resume]);
 
         $test = $this->envoyer_test($email, $mode === 'programmer' ? $envoi : null);
-        $this->notifier($message, $message . "\n\n" . self::resume($c) . "\n\n"
+        $this->notifier($message, $message . "\n\n" . $resume . "\n\n"
             . ($test === true ? 'Un exemplaire de test vient de vous être envoyé.' : 'Le test n\'a pas pu être envoyé : ' . $test)
             . "\n\nRelire, modifier ou annuler la lettre : " . $lien
             . ($mode === 'programmer' ? "\nPour l'annuler : ouvrez-la puis cliquez sur « Pause », ou supprimez-la." : ''));
@@ -421,10 +460,9 @@ class LabFab_Newsletter_Addon extends NewsletterAddon {
             'jour_envoi' => min(28, max(1, (int) ($valeurs['jour_envoi'] ?? $defaut['jour_envoi']))),
             'heure_envoi' => min(23, max(0, (int) ($valeurs['heure_envoi'] ?? $defaut['heure_envoi']))),
             'email_test' => sanitize_email($valeurs['email_test'] ?? ''),
-            'sujet' => sanitize_text_field($valeurs['sujet'] ?? '') ?: $defaut['sujet'],
-            'logo_url' => esc_url_raw($valeurs['logo_url'] ?? '') ?: $defaut['logo_url'],
+            'sujet' => sanitize_text_field($valeurs['sujet'] ?? ''),
+            'template_id' => max(0, (int) ($valeurs['template_id'] ?? 0)),
             // Texte brut gardé tel quel : il est échappé au moment de construire la lettre.
-            'modele_id' => max(0, (int) ($valeurs['modele_id'] ?? 0)),
             'edito' => trim(str_replace("\r\n", "\n", wp_check_invalid_utf8((string) ($valeurs['edito'] ?? '')))),
         ];
         update_option(self::OPTION_REGLAGES, $propre, false);
@@ -502,10 +540,16 @@ class LabFab_Newsletter_Addon extends NewsletterAddon {
                 $this->enregistrer_reglages(wp_unslash($_POST['reglages'] ?? []));
                 $avis[] = ['success', 'Réglages enregistrés.'];
             } elseif ($action === 'apercu') {
+                $apercu = ['contenu' => null, 'doute' => '', 'lettre' => null, 'erreur' => ''];
                 try {
-                    $apercu = $this->contenu($mois);
+                    $apercu['contenu'] = $this->contenu($mois);
                 } catch (Exception $e) {
-                    $avis[] = ['error', $e->getMessage()];
+                    $apercu['doute'] = $e->getMessage();
+                }
+                try {
+                    $apercu['lettre'] = $this->construire($mois);
+                } catch (Exception $e) {
+                    $apercu['erreur'] = $e->getMessage();
                 }
             } elseif ($action === 'diagnostic') {
                 $diagnostic = $this->diagnostic();

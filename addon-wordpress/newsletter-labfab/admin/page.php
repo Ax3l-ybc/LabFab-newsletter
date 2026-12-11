@@ -28,7 +28,8 @@ $libelles = [
 <div class="wrap">
     <h1>Newsletter LabFab automatique</h1>
     <p>Chaque mois, le <strong><?php echo esc_html($jour_prepa); ?></strong>, cet addon prépare la lettre du mois suivant
-        à partir des articles et des événements du site et vous en envoie un exemplaire de test.
+        à partir de votre <strong>template</strong> de <a href="<?php echo esc_url(admin_url('admin.php?page=newsletter_emails_presets')); ?>">Newsletter → Templates</a>,
+        réglé pour le bon mois, et vous en envoie un exemplaire de test.
         <?php if ($r['envoi_auto']) : ?>
             Il la programme ensuite dans The Newsletter Plugin pour le <strong><?php echo esc_html(self::date_lisible($this->date_envoi($prochain_mois)->getTimestamp())); ?></strong>
             (puis à la même date les mois suivants). Entre les deux, vous pouvez la relire, la modifier ou l'annuler dans
@@ -42,7 +43,17 @@ $libelles = [
     <?php endforeach; ?>
 
     <h2>État</h2>
+    <?php $template_choisi = $this->template(); ?>
     <table class="widefat striped" style="max-width:820px">
+        <tr>
+            <th style="width:260px">Template</th>
+            <td><?php if ($template_choisi) : ?>
+                    n°<?php echo (int) $template_choisi->id; ?> – <?php echo esc_html($template_choisi->subject); ?>
+                    (<a href="<?php echo esc_url(admin_url('admin.php?page=newsletter_emails_presets-edit&id=' . (int) $template_choisi->id)); ?>">modifier dans l'éditeur</a>)
+                <?php else : ?>
+                    <strong style="color:#b32d2e">Aucun template choisi</strong> : choisissez-en un dans les réglages ci-dessous.
+                <?php endif; ?></td>
+        </tr>
         <tr>
             <th style="width:260px">Automatisation</th>
             <td><?php if (!$r['actif']) : ?>
@@ -95,15 +106,25 @@ $libelles = [
 
     <?php if ($apercu) : ?>
         <div style="max-width:820px; margin-top:12px">
-            <?php if (!$apercu['a_envoyer']) : ?>
-                <div class="notice notice-warning inline"><p>Rien ne s'est passé en <?php echo esc_html($apercu['mois_precedent']); ?>
-                    et aucun événement n'est prévu en <?php echo esc_html($apercu['mois']); ?> : aucune lettre ne serait envoyée.</p></div>
+            <?php if ($apercu['contenu'] && !$apercu['contenu']['a_envoyer']) : ?>
+                <div class="notice notice-warning inline"><p>Rien ne s'est passé en <?php echo esc_html($apercu['contenu']['mois_precedent']); ?>
+                    et aucun événement n'est prévu en <?php echo esc_html($apercu['contenu']['mois']); ?> : aucune lettre ne serait envoyée.</p></div>
+            <?php elseif (!$apercu['contenu']) : ?>
+                <div class="notice notice-warning inline"><p>Contenu non vérifié (<?php echo esc_html($apercu['doute']); ?>).
+                    La lettre préparée sera laissée en brouillon.</p></div>
             <?php endif; ?>
-            <p><strong>Objet :</strong> <?php echo esc_html($apercu['sujet']); ?></p>
-            <pre style="background:#fff; padding:10px; border:1px solid #dcdcde"><?php echo esc_html(self::resume($apercu)); ?></pre>
-            <iframe title="Aperçu de la lettre" sandbox style="width:100%; height:900px; border:1px solid #dcdcde; background:#fff"
-                    srcdoc="<?php $construite = $apercu['a_envoyer'] ? $this->construire($mois, $apercu) : null;
-                        echo esc_attr($construite ? $construite['message'] : '<p style=\'font:16px sans-serif\'>Pas de lettre ce mois-ci.</p>'); ?>"></iframe>
+            <?php if ($apercu['erreur']) : ?>
+                <div class="notice notice-error inline"><p><?php echo esc_html($apercu['erreur']); ?></p></div>
+            <?php elseif (!$apercu['lettre']) : ?>
+                <div class="notice notice-warning inline"><p>Un bloc du template a demandé de ne pas envoyer de lettre ce mois-ci.</p></div>
+            <?php else : ?>
+                <p><strong>Objet :</strong> <?php echo esc_html($apercu['lettre']['sujet']); ?></p>
+                <?php if ($apercu['contenu']) : ?>
+                    <pre style="background:#fff; padding:10px; border:1px solid #dcdcde"><?php echo esc_html(self::resume($apercu['contenu'])); ?></pre>
+                <?php endif; ?>
+                <iframe title="Aperçu de la lettre" sandbox style="width:100%; height:900px; border:1px solid #dcdcde; background:#fff"
+                        srcdoc="<?php echo esc_attr($apercu['lettre']['message']); ?>"></iframe>
+            <?php endif; ?>
         </div>
     <?php endif; ?>
 
@@ -223,22 +244,24 @@ $libelles = [
                         Sinon (ex. envoi le 1), elle part au début du mois de la lettre.</p></td>
             </tr>
             <tr>
-                <th scope="row"><label for="labfab-modele">Lettre modèle</label></th>
+                <th scope="row"><label for="labfab-template">Template</label></th>
                 <td>
-                    <?php if (self::blocs_disponibles()) : $modeles = $this->modeles_possibles(); ?>
-                        <select id="labfab-modele" name="reglages[modele_id]">
-                            <option value="0">Aucune : mise en page LabFab par défaut</option>
-                            <?php foreach ($modeles as $m) : ?>
-                                <option value="<?php echo (int) $m->id; ?>" <?php selected((int) $r['modele_id'], (int) $m->id); ?>>
+                    <?php if (self::blocs_disponibles()) : $templates = $this->templates_possibles(); ?>
+                        <select id="labfab-template" name="reglages[template_id]">
+                            <option value="0">— Choisir un template —</option>
+                            <?php foreach ($templates as $m) : ?>
+                                <option value="<?php echo (int) $m->id; ?>" <?php selected((int) $r['template_id'], (int) $m->id); ?>>
                                     n°<?php echo (int) $m->id; ?> – <?php echo esc_html($m->subject ?: '(sans objet)'); ?></option>
                             <?php endforeach; ?>
                         </select>
-                        <p class="description">Chaque mois, l'addon copie cette lettre et recalcule ses blocs pour le bon mois.
-                            Composez-la dans Newsletter → Newsletters avec l'éditeur par blocs : les blocs « LabFab – … »
-                            (en-tête, Ce qui s'est passé, À venir, texte, pied de page…) se remplissent tout seuls.
-                            Par défaut : bandeau, en-tête, édito, Ce qui s'est passé, À venir, présentation du réseau, pied de page.</p>
+                        <p class="description">Un template de Newsletter → Templates. Chaque mois, l'addon le copie, le règle pour le mois de la lettre, puis fait recalculer ses blocs. Dans les blocs du template :</p>
+                        <ul class="description" style="list-style:disc; padding-left:20px">
+                            <li>dans un champ texte (date de l'en-tête, titre…), écrivez <code>{mois}</code>, <code>{annee}</code> ou <code>{mois_precedent}</code> : ils sont remplacés (ex. <code>{mois} {annee}</code> → « décembre 2026 ») ;</li>
+                            <li><code>{edito}</code> est remplacé par l'édito ci-dessous ;</li>
+                            <li>les champs de période « date de début / date de fin » (<code>date_from</code>, <code>date_to</code>) reçoivent le premier et le dernier jour du mois de la lettre. Pour un bloc sur le mois précédent, écrivez-y <code>{debut_mois_precedent}</code> et <code>{fin_mois_precedent}</code>.</li>
+                        </ul>
                     <?php else : ?>
-                        <p class="description">L'éditeur par blocs de The Newsletter Plugin n'est pas disponible : la lettre utilise une mise en page fixe.</p>
+                        <p class="description" style="color:#b32d2e">L'éditeur par blocs de The Newsletter Plugin n'est pas disponible : l'addon ne peut pas préparer de lettre.</p>
                     <?php endif; ?>
                 </td>
             </tr>
@@ -250,17 +273,12 @@ $libelles = [
             <tr>
                 <th scope="row"><label for="labfab-sujet">Objet du mail</label></th>
                 <td><input type="text" id="labfab-sujet" name="reglages[sujet]" value="<?php echo esc_attr($r['sujet']); ?>" class="regular-text">
-                    <p class="description"><code>{mois}</code> et <code>{annee}</code> sont remplacés automatiquement.</p></td>
-            </tr>
-            <tr>
-                <th scope="row"><label for="labfab-logo">Adresse du logo</label></th>
-                <td><input type="url" id="labfab-logo" name="reglages[logo_url]" value="<?php echo esc_attr($r['logo_url']); ?>" class="large-text">
-                    <p class="description">Image PNG publique (Gmail et Outlook n'affichent pas le SVG).</p></td>
+                    <p class="description"><code>{mois}</code> et <code>{annee}</code> sont remplacés automatiquement. Vide : l'objet du template.</p></td>
             </tr>
             <tr>
                 <th scope="row"><label for="labfab-edito">Édito de la prochaine lettre</label></th>
                 <td><textarea id="labfab-edito" name="reglages[edito]" rows="5" class="large-text"><?php echo esc_textarea($r['edito']); ?></textarea>
-                    <p class="description">Facultatif. Une ligne vide sépare deux paragraphes. Il est vidé une fois la lettre programmée.</p></td>
+                    <p class="description">Facultatif. Il remplace <code>{edito}</code> dans un bloc texte du template. Une ligne vide sépare deux paragraphes. Il est vidé une fois la lettre programmée.</p></td>
             </tr>
         </table>
         <p><button class="button button-primary" name="labfab_action" value="enregistrer">Enregistrer les réglages</button></p>

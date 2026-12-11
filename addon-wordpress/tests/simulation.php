@@ -81,7 +81,7 @@ class NewsletterAddon {
     function add_newsletters_menu_page($t, $u) {}
 }
 class Newsletter {
-    static $i; var $emails = []; var $envois = [];
+    static $i; var $emails = []; var $envois = []; var $templates = [];
     static function instance() { return self::$i ??= new Newsletter(); }
     function get_option($k) { return $k === 'track' ? 1 : null; }
     function save_email($e) {
@@ -95,6 +95,7 @@ class Newsletter {
         return $this->get_email($e['id']);
     }
     function get_email($id) {
+        if (isset($this->templates[$id])) return $this->templates[$id];
         if (!isset($this->emails[$id])) return null;
         $o = (object) $this->emails[$id];
         $o->options = unserialize($o->options);
@@ -111,6 +112,9 @@ class wpdb_simule {
     function get_var($q) { return str_contains($q, "status='C'") && str_contains($q, 'count(*)') ? 213 : null; }
     function prepare($q, ...$a) { return str_replace('%s', "'" . $a[0] . "'", $q); }
     function get_results($q) {
+        if (str_contains($q, 'composer_template')) {
+            return array_map(fn($e) => (object) ['id' => $e->id, 'subject' => $e->subject], array_values(Newsletter::instance()->templates));
+        }
         preg_match("/status='([a-z]+)'/", $q, $m);
         return array_values(array_map(fn($e) => (object) ['id' => $e['id'], 'options' => $e['options']],
             array_filter(Newsletter::instance()->emails, fn($e) => $e['status'] === $m[1])));
@@ -118,6 +122,61 @@ class wpdb_simule {
 }
 function maybe_unserialize($v) { return is_string($v) ? unserialize($v) : $v; }
 $GLOBALS['wpdb'] = new wpdb_simule();
+function wp_json_encode($v, $f = 0) { return json_encode($v, $f | JSON_UNESCAPED_UNICODE); }
+function selected($a, $b) { if ($a == $b) echo 'selected="selected"'; }
+
+// Moteur de blocs simulé : il recalcule chaque bloc (data-json) comme The Newsletter Plugin.
+// Les blocs « lfnb-… » imitent ceux de la trame du LabFab ; le bloc de contenu liste les
+// événements dont la date est dans sa période (date_from → date_to).
+class NewsletterComposer {
+    static $i;
+    static function instance() { return self::$i ??= new NewsletterComposer(); }
+    static function extract_composer_options($email) { return ['width' => 600]; }
+    function regenerate_blocks($content, $context = [], $composer = [], $wp_error = false) {
+        preg_match_all('/data-json="(.*?)"/', $content, $m);
+        $html = '';
+        foreach ($m[1] as $json) {
+            $o = json_decode(base64_decode(html_entity_decode($json, ENT_QUOTES)), true);
+            if ($o['block_id'] === 'bloc-stop') return false;
+            $html .= '<table data-json="' . esc_attr(base64_encode(json_encode($o))) . '"><tr><td>' . bloc_simule($o) . '</td></tr></table>';
+        }
+        return ['content' => $html, 'subject' => ''];
+    }
+    static function update_email_message($email, $content) {
+        $email->message = '<html><head><title>{email_subject}</title></head><body>' . $content . '</body></html>';
+    }
+}
+function bloc_simule(array $o) {
+    switch ($o['block_id']) {
+        case 'lfnb-header': return '<h1>' . $o['title'] . '</h1><span class="date">' . $o['date'] . '</span>';
+        case 'lfnb-titre-section': return '<h2>' . $o['title'] . '</h2>';
+        case 'lfnb-texte-bouton': return '<p>' . $o['text'] . '</p>';
+        case 'lfnb-pied': return '<a href="{unsubscription_url}">Se désinscrire</a> <a href="{email_url}">Voir</a>';
+        case 'lfnb-articles-requete':
+            $lignes = [];
+            foreach (LabFab_NL_Source::$donnees['evenements'] as $e) {
+                $lu = $e['ics'] ? LabFab_NL_Contenu::lire_ics($e['ics'], wp_timezone()) : null;
+                if ($lu && $lu['debut']->format('Y-m-d') >= $o['date_from'] && $lu['debut']->format('Y-m-d') <= $o['date_to']) {
+                    $lignes[] = '<li>' . $e['titre'] . ' (' . LabFab_NL_Contenu::affichage_dates($lu)[0] . ')</li>';
+                }
+            }
+            return '<ul>' . implode('', $lignes) . '</ul>';
+    }
+    return '';
+}
+function bloc_template($options) { return '<table data-json="' . esc_attr(base64_encode(json_encode($options))) . '"></table>'; }
+// Le template « La lettre du LabFab » de Newsletter → Templates (n°50)
+Newsletter::instance()->templates[50] = (object) ['id' => 50, 'editor' => 2, 'type' => 'composer_template',
+    'subject' => 'La lettre du LabFab', 'options' => ['composer_background' => '#f4f4f0', 'preheader' => 'Les rendez-vous de {mois}'],
+    'message' => '<html><body>'
+        . bloc_template(['block_id' => 'lfnb-header', 'title' => 'La lettre du', 'date' => '{mois} {annee}'])
+        . bloc_template(['block_id' => 'lfnb-texte-bouton', 'text' => '{edito}'])
+        . bloc_template(['block_id' => 'lfnb-titre-section', 'title' => 'Ce qui s\'est passé en {mois_precedent}'])
+        . bloc_template(['block_id' => 'lfnb-articles-requete', 'period' => 'custom', 'date_from' => '{debut_mois_precedent}', 'date_to' => '{fin_mois_precedent}'])
+        . bloc_template(['block_id' => 'lfnb-titre-section', 'title' => 'À venir en {mois}'])
+        . bloc_template(['block_id' => 'lfnb-articles-requete', 'period' => 'custom', 'date_from' => '2026-11-01', 'date_to' => '2026-11-30', 'max' => '3'])
+        . bloc_template(['block_id' => 'lfnb-pied'])
+        . '</body></html>'];
 
 // ---------------------------------------------------------------- Source simulée (vraies données du site)
 $donnees = json_decode(file_get_contents(__DIR__ . '/donnees-labfab.json'), true);
@@ -177,7 +236,7 @@ verifier('rien n\'est créé', !$tnp->emails && !$GLOBALS['mails']);
 echo "\nActivation, avec un édito\n";
 $addon->enregistrer_reglages(['actif' => '1', 'envoi_auto' => '1', 'jour_preparation' => '25', 'jour_envoi' => '1', 'heure_envoi' => '9',
     'email_test' => 'axelle@exemple.fr', 'sujet' => 'La lettre du LabFab – {mois} {annee}',
-    'logo_url' => 'https://raw.githubusercontent.com/Ax3l-ybc/LabFab-newsletter/main/assets/logo-labfab.png',
+    'template_id' => '50',
     'edito' => "Bonjour à toutes et tous !\n\nBonne lecture <3"]);
 verifier('réglages enregistrés', $addon->reglages()['actif'] === true && $addon->reglages()['email_test'] === 'axelle@exemple.fr');
 
@@ -195,9 +254,19 @@ verifier('statut « sending » (programmée)', $e && $e->status === 'sending', $
 $envoi = new DateTimeImmutable('2026-12-01 09:00', wp_timezone());
 verifier('envoi le 1er décembre à 9 h', $e && (int) $e->send_on === $envoi->getTimestamp(), date('c', (int) ($e->send_on ?? 0)));
 verifier('objet « La lettre du LabFab – décembre 2026 »', $e && $e->subject === 'La lettre du LabFab – décembre 2026', $e->subject ?? '');
-verifier('éditeur HTML, type message', $e && $e->editor === 1 && $e->type === 'message');
+verifier('éditeur par blocs, type message', $e && $e->editor === 2 && $e->type === 'message');
 verifier('destinataires : abonné·es confirmé·es', $e && $e->query === "select * from wp_newsletter where status='C'" && $e->total === 213);
-verifier('contient l\'Atelier Presse DIY', $e && str_contains($e->message, 'Atelier Presse DIY'));
+verifier('en-tête du template réglé sur « décembre 2026 »', $e && str_contains($e->message, '<span class="date">décembre 2026</span>'));
+verifier('titres du template réglés', $e && str_contains($e->message, 'À venir en décembre') && str_contains($e->message, 'Ce qui s\'est passé en novembre'));
+verifier('période du bloc de contenu : décembre', $e && str_contains($e->message, '<li>Atelier Presse DIY (mer. 9 déc.)</li>'));
+$periodes = [];
+if ($e && preg_match_all('/data-json="(.*?)"/', $e->message, $m)) {
+    foreach ($m[1] as $j) { $o = json_decode(base64_decode(html_entity_decode($j)), true); if (isset($o['date_from'])) $periodes[] = $o['date_from'] . '→' . $o['date_to']; }
+}
+verifier('périodes réglées : mois précédent, puis mois de la lettre (la période fixe du template est remplacée)',
+    $periodes === ['2026-11-01→2026-11-30', '2026-12-01→2026-12-31'], implode(' ; ', $periodes));
+verifier('aucun mot-clé {…} de l\'addon oublié', $e && !preg_match('/\{(mois|annee|mois_precedent|edito|debut_mois|fin_mois)[a-z_]*\}/', $e->message));
+verifier('texte d\'aperçu du template réglé', $e && ($e->options['preheader'] ?? '') === 'Les rendez-vous de décembre');
 verifier('contient l\'édito (échappé)', $e && str_contains($e->message, 'Bonjour à toutes et tous !<br><br>Bonne lecture &lt;3'));
 verifier('balises de désinscription conservées', $e && str_contains($e->message, '{unsubscription_url}') && str_contains($e->message, '{email_url}'));
 verifier('aucune balise PHP restée dans la lettre', $e && !str_contains($e->message, '<?php'));
@@ -228,27 +297,31 @@ verifier('une lettre annulée n\'est pas recréée automatiquement', count($tnp-
 $r = $addon->preparer('2026-12', 'programmer', 'manuel');
 verifier('après annulation, on peut reprogrammer à la main', $r['resultat'] === 'programmee' && $tnp->get_email(3)->status === 'sending', $r['message']);
 
-echo "\nLe 25 décembre : panne du site pendant la lecture des dates\n";
+echo "\nLe 25 décembre : les dates des événements ne peuvent pas être lues\n";
 LabFab_NL_Source::$panne = true;
 $GLOBALS['mails'] = [];
 quand('2026-12-25 06:05');
 do_action_simule('labfab_newsletter_quotidien');
-verifier('aucune lettre créée', count($tnp->emails) === 3);
-verifier('historique : erreur', dernier($addon, '2027-01') === 'erreur');
-verifier('mail d\'erreur envoyé', str_starts_with($GLOBALS['mails'][0]['objet'] ?? '', '[Newsletter LabFab] Erreur'));
-echo "\nLe 26 décembre : le site répond de nouveau, nouvel essai\n";
+$e = $tnp->get_email(4);
+verifier('lettre quand même préparée à partir du template, mais en brouillon', $e && $e->status === 'new' && dernier($addon, '2027-01') === 'brouillon');
+verifier('le brouillon signale le contenu non vérifié', str_contains($addon->historique()[0]['message'], 'Le contenu n\'a pas pu être vérifié'), $addon->historique()[0]['message']);
+verifier('mail de notification', str_contains($GLOBALS['mails'][0]['texte'] ?? '', 'Contenu non vérifié'));
+echo "\nLe 26 décembre : pas de second brouillon ; on programme à la main une fois les dates lisibles\n";
 LabFab_NL_Source::$panne = false;
 quand('2026-12-26 06:05');
 do_action_simule('labfab_newsletter_quotidien');
-$e = $tnp->get_email(4);
-verifier('lettre de janvier programmée', $e && $e->status === 'sending' && $e->subject === 'La lettre du LabFab – janvier 2027');
-verifier('elle parle de l\'Atelier Presse DIY passé', $e && str_contains($e->message, 'Événement · mer. 9 déc.'));
+verifier('pas de nouvelle lettre automatique', count($tnp->emails) === 4);
+$r = $addon->preparer('2027-01', 'programmer', 'manuel');
+$e = $tnp->get_email(5);
+verifier('lettre de janvier programmée', $e && $e->status === 'sending' && $e->subject === 'La lettre du LabFab – janvier 2027', $r['message']);
+verifier('« Ce qui s\'est passé en décembre » montre l\'Atelier Presse DIY', $e && str_contains($e->message, 'Ce qui s\'est passé en décembre')
+    && preg_match('#passé en décembre</h2>.*?<li>Atelier Presse DIY#s', $e->message));
 
 echo "\nLe 25 janvier : rien à raconter\n";
 $GLOBALS['mails'] = [];
 quand('2027-01-25 06:05');
 do_action_simule('labfab_newsletter_quotidien');
-verifier('aucune lettre créée', count($tnp->emails) === 4);
+verifier('aucune lettre créée', count($tnp->emails) === 5);
 verifier('historique : pas de lettre', dernier($addon, '2027-02') === 'rien');
 verifier('mail « Pas de newsletter pour février 2027 »', ($GLOBALS['mails'][0]['objet'] ?? '') === '[Newsletter LabFab] Pas de newsletter pour février 2027', $GLOBALS['mails'][0]['objet'] ?? '');
 quand('2027-01-26 06:05');
@@ -262,6 +335,20 @@ $r = $addon->preparer('2026-12', 'programmer', 'manuel');
 $r = $addon->preparer('2026-10', 'programmer', 'manuel');
 verifier('créée en brouillon, pas envoyée', $r['resultat'] === 'brouillon' && str_contains($r['message'], 'dépassée'), $r['message']);
 
+echo "\nSans template\n";
+$reglages = $addon->reglages();
+$addon->enregistrer_reglages(['template_id' => 0] + $reglages);
+$r = $addon->preparer('2027-03', 'brouillon', 'manuel');
+verifier('erreur claire, rien de créé', $r['resultat'] === 'erreur' && str_contains($r['message'], 'Aucun template choisi') && count($tnp->emails) === 6, $r['message'] . ' / ' . count($tnp->emails));
+echo "\nUn bloc du template demande de ne pas envoyer\n";
+Newsletter::instance()->templates[51] = (object) ['id' => 51, 'editor' => 2, 'subject' => 'Stop', 'options' => [],
+    'message' => bloc_template(['block_id' => 'lfnb-header', 'title' => 'x', 'date' => '']) . bloc_template(['block_id' => 'bloc-stop'])];
+$addon->enregistrer_reglages(['template_id' => 51] + $reglages);
+$avant = count($tnp->emails);
+$r = $addon->preparer('2026-12', 'brouillon', 'manuel');
+verifier('pas de lettre', $r['resultat'] === 'rien' && count($tnp->emails) === $avant, $r['message']);
+$addon->enregistrer_reglages(['template_id' => 50] + $reglages);
+
 echo "\nPage d'administration\n";
 quand('2026-11-10 14:00');
 $_POST = ['_wpnonce' => 'x', 'labfab_action' => 'apercu', 'mois' => '2026-12'];
@@ -269,6 +356,8 @@ ob_start(); $addon->page(); $page = ob_get_clean();
 verifier('la page s\'affiche avec l\'aperçu', str_contains($page, 'Aperçu de la lettre') && str_contains($page, 'srcdoc='));
 verifier('résumé du contenu affiché', str_contains($page, 'mer. 9 déc. : Atelier Presse DIY'));
 verifier('historique affiché', str_contains($page, 'Programmée') && str_contains($page, 'Ouvrir la lettre'));
+verifier('template choisi affiché', str_contains($page, 'n°50 – La lettre du LabFab') && str_contains($page, 'newsletter_emails_presets-edit&amp;id=50'));
+verifier('aperçu construit depuis le template', str_contains($page, 'décembre 2026') && str_contains($page, 'Atelier Presse DIY (mer. 9 déc.)'));
 file_put_contents(sys_get_temp_dir() . '/page-admin.html', '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="https://labfab.fr/wp-admin/css/common.min.css">' . $page);
 $_POST = ['_wpnonce' => 'x', 'labfab_action' => 'diagnostic'];
 ob_start(); $addon->page(); $page = ob_get_clean();
@@ -282,7 +371,7 @@ verifier('formulaire refusé sans jeton de sécurité', $refus);
 echo "\nEnvoi le 28 du mois, avant le début du mois de la lettre\n";
 $tnp->emails = []; $tnp->envois = []; $GLOBALS['mails'] = [];
 update_option('labfab_newsletter_historique', []);
-$addon->enregistrer_reglages(['actif' => '1', 'envoi_auto' => '1', 'jour_preparation' => '25', 'jour_envoi' => '28',
+$addon->enregistrer_reglages(['actif' => '1', 'envoi_auto' => '1', 'template_id' => '50', 'sujet' => 'La lettre du LabFab – {mois} {annee}', 'jour_preparation' => '25', 'jour_envoi' => '28',
     'heure_envoi' => '9', 'email_test' => 'axelle@exemple.fr']);
 quand('2026-11-25 06:05');
 do_action_simule('labfab_newsletter_quotidien');
@@ -300,7 +389,7 @@ verifier('la page indique l\'envoi automatique', str_contains($page, 'Activée, 
 echo "\nEnvoi automatique décoché\n";
 $tnp->emails = []; $tnp->envois = []; $GLOBALS['mails'] = [];
 update_option('labfab_newsletter_historique', []);
-$addon->enregistrer_reglages(['actif' => '1', 'jour_preparation' => '25', 'jour_envoi' => '28',
+$addon->enregistrer_reglages(['actif' => '1', 'template_id' => '50', 'sujet' => 'La lettre du LabFab – {mois} {annee}', 'jour_preparation' => '25', 'jour_envoi' => '28',
     'heure_envoi' => '9', 'email_test' => 'axelle@exemple.fr']);
 quand('2026-11-25 06:05');
 do_action_simule('labfab_newsletter_quotidien');
