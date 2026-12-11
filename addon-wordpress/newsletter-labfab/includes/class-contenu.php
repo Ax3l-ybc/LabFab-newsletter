@@ -166,7 +166,8 @@ class LabFab_NL_Contenu {
         $sans_date = [];
         $dates = [];
         foreach ($evenements as $e) {
-            $fiche = ['titre' => $e['titre'], 'url' => $e['url'], 'image_url' => $e['image_url']];
+            $fiche = ['titre' => $e['titre'], 'url' => $e['url'], 'image_url' => $e['image_url'],
+                'extrait' => $e['extrait'] ?? ''];
             $lu = $e['ics'] ? self::lire_ics($e['ics'], $fuseau) : null;
             if (!$lu) {
                 if ($e['publie'] >= $p['debut_passe'] && $e['publie'] <= $p['fin_passe']) {
@@ -195,13 +196,17 @@ class LabFab_NL_Contenu {
             if (!$lu || $lu['debut']->format('Y-m-d') > $p['fin_passe'] || $lu['fin']->format('Y-m-d') < $p['debut_passe']) {
                 continue;
             }
-            list($date_affichee) = self::affichage_dates($lu);
+            list($date_affichee, $horaires) = self::affichage_dates($lu);
             $passes[] = [$lu['debut']->getTimestamp(), [
                 'titre' => $e['titre'],
                 'extrait' => $e['extrait'],
                 'url' => $e['url'],
                 'image_url' => $e['image_url'],
                 'categorie' => 'Événement · ' . $date_affichee . ($lu['lieu'] ? ' · ' . $lu['lieu'] : ''),
+                // Détails séparés, pour les blocs (cartes)
+                'date_affichee' => $date_affichee,
+                'horaires' => $horaires,
+                'lieu' => $lu['lieu'],
             ]];
         }
         usort($passes, function ($a, $b) {

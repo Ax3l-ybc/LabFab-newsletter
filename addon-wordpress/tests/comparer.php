@@ -14,6 +14,16 @@ foreach ($d['cas'] as $cas) {
     $c = LabFab_NL_Contenu::construire($cas['articles_entree'], $d['evenements'], $cas['mois'], $cas['aujourdhui'], $tz);
     $attendu = $cas['attendu'];
     $diff = [];
+    // L'addon ajoute des détails aux éléments, pour les blocs (lieu, date de publication…) :
+    // on ne compare que les informations que le programme Python produit.
+    $garder = function ($liste, $modele) {
+        return array_map(function ($e, $i) use ($modele) {
+            return array_intersect_key($e, $modele[$i] ?? $e);
+        }, $liste, array_keys($liste));
+    };
+    foreach (['articles', 'evenements'] as $cle) {
+        $c[$cle] = $garder($c[$cle], $attendu[$cle]);
+    }
     foreach ($attendu as $cle => $valeur) {
         if (json_encode($c[$cle], JSON_UNESCAPED_UNICODE) !== json_encode($valeur, JSON_UNESCAPED_UNICODE)) {
             $diff[] = $cle . "\n    PHP   : " . json_encode($c[$cle], JSON_UNESCAPED_UNICODE) . "\n    Python: " . json_encode($valeur, JSON_UNESCAPED_UNICODE);

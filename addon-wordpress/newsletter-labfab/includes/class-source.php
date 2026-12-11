@@ -34,6 +34,7 @@ class LabFab_NL_Source {
                 'url' => get_permalink($post),
                 'image_url' => get_the_post_thumbnail_url($post, 'large') ?: null,
                 'categorie' => self::categorie_principale($post),
+                'publie_le' => get_the_date('j F Y', $post),
             ];
         }
         return $articles;

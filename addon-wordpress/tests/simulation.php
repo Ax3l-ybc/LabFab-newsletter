@@ -62,7 +62,7 @@ function get_posts($a) { return array_map(fn($i) => (object) ['ID' => $i], array
 function get_the_title($p) { return LabFab_NL_Source::$donnees['evenements'][$p->ID]['titre']; }
 
 // ---------------------------------------------------------------- The Newsletter Plugin simulé
-class TNP_Email { const STATUS_DRAFT = 'new'; const STATUS_SENT = 'sent'; const STATUS_SENDING = 'sending'; }
+class TNP_Email { const STATUS_DRAFT = 'new'; const STATUS_SENT = 'sent'; const STATUS_SENDING = 'sending'; const EDITOR_HTML = 1; const EDITOR_COMPOSER = 2; }
 class TNP_User { const STATUS_CONFIRMED = 'C'; }
 class NewsletterEmails { const EDITOR_HTML = 1; }
 class NewsletterModuleBase {

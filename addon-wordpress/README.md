@@ -13,6 +13,32 @@ Les jours, l'heure, l'objet, le logo et l'adresse de test sont réglables. Si le
 
 **Envoi automatique ou non** : avec la case **« Envoyer automatiquement »** décochée, l'addon prépare quand même la lettre et vous envoie le test, mais la laisse en **brouillon**. C'est vous qui l'envoyez depuis Newsletter → Newsletters.
 
+## Une lettre faite de blocs
+
+La lettre est construite avec **l'éditeur par blocs** de The Newsletter Plugin, dans le style de la trame « La lettre du LabFab » (fond beige, cartes noires et blanches, police VG5000). L'addon ajoute à l'éditeur ses propres blocs, qui **se remplissent tout seuls** :
+
+| Bloc | Contenu |
+|---|---|
+| **LabFab – Voir dans le navigateur** | Bandeau noir avec le lien vers la version en ligne |
+| **LabFab – En-tête** | « La lettre du », **mois de la lettre calculé automatiquement**, logo, slogan |
+| **LabFab – Édito** | L'édito saisi dans Newsletter → LabFab automatique (masqué s'il est vide) |
+| **LabFab – Ce qui s'est passé** | Articles du mois précédent, ou à défaut les événements qui ont eu lieu (masqué s'il n'y a rien) |
+| **LabFab – À venir** | Événements du mois, avec leurs vraies dates, horaires et lieux |
+| **LabFab – Titre de rubrique** | Titre encadré libre |
+| **LabFab – Texte et bouton** | Paragraphe avec bouton (présentation du réseau, appel à participer…) |
+| **LabFab – Pied de page** | Bandeau noir avec les liens personnels de désinscription et de version en ligne |
+
+Dans les titres et les textes, `{mois}`, `{mois_precedent}` et `{annee}` sont remplacés automatiquement.
+
+**Par défaut**, l'addon utilise ces blocs dans cet ordre : bandeau, en-tête, édito, Ce qui s'est passé, À venir, présentation du réseau, pied de page.
+
+**Pour personnaliser la lettre** (ordre des blocs, textes, blocs en plus, comme une image ou un texte libre) :
+1. Dans **Newsletter → Newsletters**, créez une newsletter avec l'**éditeur par blocs** et composez-la avec les blocs « LabFab – … » et les autres blocs du plugin. Dans l'éditeur, une rubrique vide reste visible avec une note grisée : elle ne sera masquée que dans la lettre préparée.
+2. Enregistrez-la, sans l'envoyer : ce sera votre **lettre modèle**.
+3. Dans **Newsletter → LabFab automatique → Réglages**, choisissez-la dans **Lettre modèle**.
+
+Chaque mois, l'addon copie la lettre modèle et recalcule ses blocs pour le bon mois. La lettre préparée reste modifiable dans l'éditeur par blocs avant son envoi : si elle est déjà programmée, mettez-la d'abord en **Pause**.
+
 ## Installation
 
 Il faut être **administrateur·rice** du WordPress et avoir **The Newsletter Plugin** (version 8 ou plus récente) installé et activé.
@@ -55,7 +81,7 @@ Avant d'activer l'automatisation :
 - **Les dates des événements** sont lues dans l'export calendrier du thème du site (`/wp-json/labfab/v1/ics`). L'addon l'interroge **de l'intérieur de WordPress**, sans passer par le réseau, car l'hébergeur de labfab.fr bloque les requêtes du site vers lui-même (erreur 503). Si cette lecture interne ne marche pas, il essaie l'adresse publique, puis l'adresse locale du serveur, et en dernier recours il cherche les dates directement dans les champs de l'événement enregistrés dans la base de données. Sur labfab.fr, c'est cette dernière méthode qui sert : le réseau est bloqué, et l'export calendrier du thème arrête la page quand on l'appelle de l'intérieur. Le bouton **Tester la lecture des dates** montre, pour chaque événement, la date lue et la méthode utilisée.
 - **Ce blocage de l'hébergeur peut aussi gêner les tâches programmées de WordPress**, dont les envois de The Newsletter Plugin. Vérifiez **Newsletter → System → Scheduler** : si le plugin y signale un problème, demandez à l'hébergeur d'autoriser les requêtes de bouclage, ou d'ajouter une tâche cron qui appelle `wp-cron.php` toutes les 5 minutes.
 - **L'addon dépend de The Newsletter Plugin.** Il s'appuie sur la base prévue par l'éditeur pour les extensions, mais ce n'est pas une extension officielle. Après une **mise à jour majeure** du plugin, faites un aperçu et un brouillon de test pour vérifier que tout fonctionne.
-- **L'addon contacte un seul serveur extérieur** : GitHub, pour le logo, et seulement si vous gardez l'adresse par défaut. Il ne contacte pas les serveurs de l'éditeur du plugin.
+- **Les lettres chargent deux éléments extérieurs** : le logo, depuis GitHub (adresse modifiable dans le bloc En-tête), et la police VG5000, depuis labfab.fr. Gmail et Outlook ignorent cette police et affichent de l'Arial. Il ne contacte pas les serveurs de l'éditeur du plugin.
 - **Si vous désinstallez l'addon**, ses réglages et son historique sont effacés. Les lettres déjà créées restent dans The Newsletter Plugin.
 
 ## Organisation du code
@@ -66,8 +92,10 @@ Avant d'activer l'automatisation :
 | `newsletter-labfab/includes/class-contenu.php` | Règles de sélection et mise en forme (équivalent de `newsletter/contenu.py`) |
 | `newsletter-labfab/includes/class-source.php` | Lecture des articles, des événements et de leurs dates dans WordPress |
 | `newsletter-labfab/includes/class-addon.php` | Tâche quotidienne, création et programmation de la lettre, test, notifications |
+| `newsletter-labfab/includes/class-blocs.php` | Enregistrement des blocs, et éléments communs (cartes, pastilles, boutons) |
+| `newsletter-labfab/blocs/labfab-…/` | Un dossier par bloc : `block.php` (affichage), `options.php` (réglages dans l'éditeur) |
 | `newsletter-labfab/admin/page.php` | Page Newsletter → LabFab automatique |
-| `newsletter-labfab/templates/lettre.php` | Modèle de la lettre (traduit de `templates/template.html`) |
+| `newsletter-labfab/templates/lettre.php` | Ancien modèle fixe, utilisé seulement si l'éditeur par blocs du plugin n'est pas disponible |
 | `tests/` | Tests (voir ci-dessous) |
 
 ## Tests
@@ -86,6 +114,11 @@ Simule WordPress et The Newsletter Plugin pour vérifier tout le fonctionnement 
 php addon-wordpress/tests/source.php
 ```
 Vérifie la lecture des dates des événements : lecture interne, repli sur le réseau, lecture dans les champs de l'événement (différents formats de date), erreurs, export calendrier qui arrête PHP.
+
+```bash
+php addon-wordpress/tests/blocs.php
+```
+Simule le moteur de blocs de The Newsletter Plugin et vérifie les lettres construites par blocs : mois automatique, rubriques masquées, liens de désinscription, lettre modèle recalculée pour un autre mois, bloc qui demande de ne pas envoyer.
 
 Pour rafraîchir l'instantané des données du site (`tests/donnees-labfab.json`) :
 

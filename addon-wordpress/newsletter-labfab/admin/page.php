@@ -102,7 +102,8 @@ $libelles = [
             <p><strong>Objet :</strong> <?php echo esc_html($apercu['sujet']); ?></p>
             <pre style="background:#fff; padding:10px; border:1px solid #dcdcde"><?php echo esc_html(self::resume($apercu)); ?></pre>
             <iframe title="Aperçu de la lettre" sandbox style="width:100%; height:900px; border:1px solid #dcdcde; background:#fff"
-                    srcdoc="<?php echo esc_attr($this->rendre($apercu)); ?>"></iframe>
+                    srcdoc="<?php $construite = $apercu['a_envoyer'] ? $this->construire($mois, $apercu) : null;
+                        echo esc_attr($construite ? $construite['message'] : '<p style=\'font:16px sans-serif\'>Pas de lettre ce mois-ci.</p>'); ?>"></iframe>
         </div>
     <?php endif; ?>
 
@@ -220,6 +221,26 @@ $libelles = [
                     à <input type="number" name="reglages[heure_envoi]" min="0" max="23" value="<?php echo esc_attr($r['heure_envoi']); ?>" class="small-text"> h
                     <p class="description">Si ce jour vient après le jour de préparation (ex. préparation le 25, envoi le 28), la lettre part à la <strong>fin du mois en cours</strong>, avant le début de son mois.
                         Sinon (ex. envoi le 1), elle part au début du mois de la lettre.</p></td>
+            </tr>
+            <tr>
+                <th scope="row"><label for="labfab-modele">Lettre modèle</label></th>
+                <td>
+                    <?php if (self::blocs_disponibles()) : $modeles = $this->modeles_possibles(); ?>
+                        <select id="labfab-modele" name="reglages[modele_id]">
+                            <option value="0">Aucune : mise en page LabFab par défaut</option>
+                            <?php foreach ($modeles as $m) : ?>
+                                <option value="<?php echo (int) $m->id; ?>" <?php selected((int) $r['modele_id'], (int) $m->id); ?>>
+                                    n°<?php echo (int) $m->id; ?> – <?php echo esc_html($m->subject ?: '(sans objet)'); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <p class="description">Chaque mois, l'addon copie cette lettre et recalcule ses blocs pour le bon mois.
+                            Composez-la dans Newsletter → Newsletters avec l'éditeur par blocs : les blocs « LabFab – … »
+                            (en-tête, Ce qui s'est passé, À venir, texte, pied de page…) se remplissent tout seuls.
+                            Par défaut : bandeau, en-tête, édito, Ce qui s'est passé, À venir, présentation du réseau, pied de page.</p>
+                    <?php else : ?>
+                        <p class="description">L'éditeur par blocs de The Newsletter Plugin n'est pas disponible : la lettre utilise une mise en page fixe.</p>
+                    <?php endif; ?>
+                </td>
             </tr>
             <tr>
                 <th scope="row"><label for="labfab-test">Adresse de test</label></th>
