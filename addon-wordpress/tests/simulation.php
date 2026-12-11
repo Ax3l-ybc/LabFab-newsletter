@@ -359,6 +359,22 @@ verifier('historique affiché', str_contains($page, 'Programmée') && str_contai
 verifier('template choisi affiché', str_contains($page, 'n°50 – La lettre du LabFab') && str_contains($page, 'newsletter_emails_presets-edit&amp;id=50'));
 verifier('aperçu construit depuis le template', str_contains($page, 'décembre 2026') && str_contains($page, 'Atelier Presse DIY (mer. 9 déc.)'));
 file_put_contents(sys_get_temp_dir() . '/page-admin.html', '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="https://labfab.fr/wp-admin/css/common.min.css">' . $page);
+echo "\nChoisir le template puis cliquer directement sur « Voir l'aperçu » (problème signalé)\n";
+$addon->enregistrer_reglages(['template_id' => 0] + $addon->reglages());
+$_POST = ['_wpnonce' => 'x', 'labfab_action' => 'apercu', 'mois' => '2026-12', 'reglages' => ['template_id' => '50']];
+ob_start(); $addon->page(); $page = ob_get_clean();
+verifier('l\'aperçu utilise le template choisi', str_contains($page, 'srcdoc=') && str_contains($page, 'Atelier Presse DIY (mer. 9 déc.)')
+    && !preg_match('/notice-error inline"><p>Aucun template/', $page));
+verifier('le choix est enregistré', (int) $addon->reglages()['template_id'] === 50);
+verifier('il reste sélectionné dans la liste', str_contains($page, '<option value="50" selected="selected">'));
+$_POST = ['_wpnonce' => 'x', 'labfab_action' => 'enregistrer', 'reglages' => ['actif' => '1', 'email_test' => 'axelle@exemple.fr']];
+ob_start(); $addon->page(); ob_end_clean();
+verifier('enregistrer les autres réglages ne retire pas le template', (int) $addon->reglages()['template_id'] === 50);
+$addon->enregistrer_reglages(['template_id' => 77] + $addon->reglages());
+$r = $addon->preparer('2026-12', 'brouillon', 'manuel');
+verifier('template supprimé : message précis', str_contains($r['message'], "Le template n°77 n'existe plus"), $r['message']);
+$addon->enregistrer_reglages(['template_id' => 50] + $addon->reglages());
+
 $_POST = ['_wpnonce' => 'x', 'labfab_action' => 'diagnostic'];
 ob_start(); $addon->page(); $page = ob_get_clean();
 verifier('diagnostic : toutes les dates lues', str_contains($page, 'Toutes les dates ont pu être lues (14 événements)'));

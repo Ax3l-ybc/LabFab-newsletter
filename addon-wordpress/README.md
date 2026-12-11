@@ -40,7 +40,7 @@ Il faut être **administrateur·rice** du WordPress et avoir **The Newsletter Pl
 1. Téléchargez **`newsletter-labfab.zip`** (dans ce dossier, sur GitHub : cliquez sur le fichier, puis sur le bouton de téléchargement).
 2. Dans WordPress : **Extensions → Ajouter une extension → Téléverser une extension**, choisissez le ZIP, puis **Installer maintenant** et **Activer**.
 3. Ouvrez **Newsletter → LabFab automatique**.
-4. Dans les réglages, choisissez votre **template** et vérifiez l'**adresse de test**. Cliquez sur **Voir l'aperçu** pour contrôler la lettre du mois prochain.
+4. Dans « Aperçu et préparation à la main », choisissez votre **template** dans la liste, puis cliquez sur **Voir l'aperçu** : le template est enregistré et vous voyez la lettre du mois prochain. Dans les réglages, vérifiez l'**adresse de test**.
 5. Quand tout vous convient, cochez **Préparer automatiquement la lettre chaque mois**, et, si vous le souhaitez, **Envoyer automatiquement la lettre**. Puis enregistrez.
 
 À l'installation, les deux cases sont **décochées** : rien n'est préparé ni envoyé tant que vous ne les avez pas cochées.

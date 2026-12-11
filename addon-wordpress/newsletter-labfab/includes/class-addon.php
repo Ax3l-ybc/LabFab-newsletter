@@ -138,7 +138,21 @@ class LabFab_Newsletter_Addon extends NewsletterAddon {
     function template() {
         $id = (int) $this->reglages()['template_id'];
         $email = $id ? Newsletter::instance()->get_email($id) : null;
-        return ($email && (int) $email->editor === TNP_Email::EDITOR_COMPOSER) ? $email : null;
+        if (!$email) {
+            return null;
+        }
+        return ((int) $email->editor === TNP_Email::EDITOR_COMPOSER || ($email->type ?? '') === 'composer_template') ? $email : null;
+    }
+
+    /** Explication quand aucun template n'est utilisable. */
+    function raison_sans_template() {
+        $id = (int) $this->reglages()['template_id'];
+        if (!$id) {
+            return 'Aucun template choisi : choisissez-en un dans Newsletter → LabFab automatique, « Aperçu et préparation à la main ».';
+        }
+        return Newsletter::instance()->get_email($id)
+            ? "Le template n°$id n'a pas été fait avec l'éditeur par blocs : choisissez un template de Newsletter → Templates."
+            : "Le template n°$id n'existe plus (supprimé ?) : choisissez-en un autre dans Newsletter → LabFab automatique.";
     }
 
     /**
@@ -206,7 +220,7 @@ class LabFab_Newsletter_Addon extends NewsletterAddon {
         }
         $template = $this->template();
         if (!$template) {
-            throw new RuntimeException('Aucun template choisi : choisissez-en un dans Newsletter → LabFab automatique → Réglages.');
+            throw new RuntimeException($this->raison_sans_template());
         }
         $valeurs = $this->valeurs_du_mois($mois);
         $html = preg_replace_callback('/data-json="(.*?)"/s', function ($m) use ($valeurs) {
@@ -328,7 +342,7 @@ class LabFab_Newsletter_Addon extends NewsletterAddon {
         }
 
         if (!$this->template()) {
-            $message = 'Aucun template choisi : choisissez-en un dans Newsletter → LabFab automatique → Réglages.';
+            $message = $this->raison_sans_template();
             $entree = $this->noter($mois, ['resultat' => 'erreur', 'declencheur' => $declencheur, 'message' => $message]);
             $this->notifier("Erreur : la newsletter de $mois n'a pas pu être préparée", $message);
             return $entree;
@@ -467,7 +481,7 @@ class LabFab_Newsletter_Addon extends NewsletterAddon {
             'heure_envoi' => min(23, max(0, (int) ($valeurs['heure_envoi'] ?? $defaut['heure_envoi']))),
             'email_test' => sanitize_email($valeurs['email_test'] ?? ''),
             'sujet' => sanitize_text_field($valeurs['sujet'] ?? ''),
-            'template_id' => max(0, (int) ($valeurs['template_id'] ?? 0)),
+            'template_id' => isset($valeurs['template_id']) ? max(0, (int) $valeurs['template_id']) : (int) $this->reglages()['template_id'],
             // Texte brut gardé tel quel : il est échappé au moment de construire la lettre.
             'edito' => trim(str_replace("\r\n", "\n", wp_check_invalid_utf8((string) ($valeurs['edito'] ?? '')))),
         ];
@@ -542,6 +556,10 @@ class LabFab_Newsletter_Addon extends NewsletterAddon {
 
         if ($action) {
             check_admin_referer('labfab_newsletter');
+            // Le template choisi avec l'aperçu ou la préparation à la main est enregistré aussitôt
+            if ($action !== 'enregistrer' && isset($_POST['reglages']['template_id'])) {
+                $this->enregistrer_reglages(['template_id' => (int) $_POST['reglages']['template_id']] + $this->reglages());
+            }
             if ($action === 'enregistrer') {
                 $this->enregistrer_reglages(wp_unslash($_POST['reglages'] ?? []));
                 $avis[] = ['success', 'Réglages enregistrés.'];

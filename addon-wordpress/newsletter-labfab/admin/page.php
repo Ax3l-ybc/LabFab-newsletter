@@ -94,6 +94,16 @@ $libelles = [
     <h2>Aperçu et préparation à la main</h2>
     <form method="post" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
         <?php wp_nonce_field('labfab_newsletter'); ?>
+        <?php if (self::blocs_disponibles()) : $templates = $this->templates_possibles(); ?>
+            <label for="labfab-template">Template</label>
+            <select id="labfab-template" name="reglages[template_id]">
+                <option value="0">— Choisir un template —</option>
+                <?php foreach ($templates as $m) : ?>
+                    <option value="<?php echo (int) $m->id; ?>" <?php selected((int) $r['template_id'], (int) $m->id); ?>>
+                        n°<?php echo (int) $m->id; ?> – <?php echo esc_html($m->subject ?: '(sans objet)'); ?></option>
+                <?php endforeach; ?>
+            </select>
+        <?php endif; ?>
         <label for="labfab-mois">Lettre du mois de</label>
         <input type="month" id="labfab-mois" name="mois" value="<?php echo esc_attr($mois); ?>" required>
         <button class="button" name="labfab_action" value="apercu">Voir l'aperçu</button>
@@ -102,7 +112,8 @@ $libelles = [
                 onclick="return confirm('Programmer cette lettre ? Elle sera envoyée automatiquement à tous les abonné·es à la date prévue.');">
             Préparer et programmer l'envoi</button>
     </form>
-    <p class="description">L'aperçu n'envoie et n'enregistre rien. « Créer un brouillon » ajoute la lettre dans Newsletter → Newsletters sans l'envoyer.</p>
+    <p class="description">Le template choisi ici est enregistré : c'est aussi lui qui sert pour la préparation automatique.
+        L'aperçu n'envoie rien. « Créer un brouillon » ajoute la lettre dans Newsletter → Newsletters sans l'envoyer.</p>
 
     <?php if ($apercu) : ?>
         <div style="max-width:820px; margin-top:12px">
@@ -244,25 +255,14 @@ $libelles = [
                         Sinon (ex. envoi le 1), elle part au début du mois de la lettre.</p></td>
             </tr>
             <tr>
-                <th scope="row"><label for="labfab-template">Template</label></th>
+                <th scope="row">Mots-clés du template</th>
                 <td>
-                    <?php if (self::blocs_disponibles()) : $templates = $this->templates_possibles(); ?>
-                        <select id="labfab-template" name="reglages[template_id]">
-                            <option value="0">— Choisir un template —</option>
-                            <?php foreach ($templates as $m) : ?>
-                                <option value="<?php echo (int) $m->id; ?>" <?php selected((int) $r['template_id'], (int) $m->id); ?>>
-                                    n°<?php echo (int) $m->id; ?> – <?php echo esc_html($m->subject ?: '(sans objet)'); ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                        <p class="description">Un template de Newsletter → Templates. Chaque mois, l'addon le copie, le règle pour le mois de la lettre, puis fait recalculer ses blocs. Dans les blocs du template :</p>
-                        <ul class="description" style="list-style:disc; padding-left:20px">
-                            <li>dans un champ texte (date de l'en-tête, titre…), écrivez <code>{mois}</code>, <code>{annee}</code> ou <code>{mois_precedent}</code> : ils sont remplacés (ex. <code>{mois} {annee}</code> → « décembre 2026 ») ;</li>
-                            <li><code>{edito}</code> est remplacé par l'édito ci-dessous ;</li>
-                            <li>les champs de période « date de début / date de fin » (<code>date_from</code>, <code>date_to</code>) reçoivent le premier et le dernier jour du mois de la lettre. Pour un bloc sur le mois précédent, écrivez-y <code>{debut_mois_precedent}</code> et <code>{fin_mois_precedent}</code>.</li>
-                        </ul>
-                    <?php else : ?>
-                        <p class="description" style="color:#b32d2e">L'éditeur par blocs de The Newsletter Plugin n'est pas disponible : l'addon ne peut pas préparer de lettre.</p>
-                    <?php endif; ?>
+                    <p class="description">Le template se choisit dans « Aperçu et préparation à la main », plus haut. Chaque mois, l'addon le copie, le règle pour le mois de la lettre, puis fait recalculer ses blocs. Dans les blocs du template :</p>
+                    <ul class="description" style="list-style:disc; padding-left:20px">
+                        <li>dans un champ texte (date de l'en-tête, titre…), écrivez <code>{mois}</code>, <code>{annee}</code> ou <code>{mois_precedent}</code> : ils sont remplacés (ex. <code>{mois} {annee}</code> → « décembre 2026 ») ;</li>
+                        <li><code>{edito}</code> est remplacé par l'édito ci-dessous ;</li>
+                        <li>la période des blocs de contenu est réglée sur le mois de la lettre. Pour un bloc sur le mois précédent, écrivez <code>{debut_mois_precedent}</code> et <code>{fin_mois_precedent}</code> dans ses dates.</li>
+                    </ul>
                 </td>
             </tr>
             <tr>
