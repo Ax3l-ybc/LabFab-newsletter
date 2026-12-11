@@ -27,6 +27,8 @@ La mise en page vient **entièrement du template** : l'ordre des blocs, les text
 | `{debut_mois}` / `{fin_mois}` | 2026-12-01 / 2026-12-31 |
 | `{debut_mois_precedent}` / `{fin_mois_precedent}` | 2026-11-01 / 2026-11-30 |
 
+**L'en-tête des blocs lfnb** (`lfnb-header`) : si sa date est écrite à la main (« novembre 2026 »), l'addon la remplace automatiquement par le mois de la lettre. Pour un autre texte, utilisez les mots-clés, par exemple `Hiver {annee}`.
+
 **Les périodes des blocs de contenu** (bloc « Articles (requête) » de l'extension LabFab – Blocs Newsletter) : l'addon règle leur période sur **« custom »** et remplit `date_from` / `date_to` avec **le premier et le dernier jour du mois de la lettre**. Les autres périodes du bloc (« upcoming », « this_month », « next_month ») partent de la date du jour, pas du mois de la lettre. Pour un bloc qui doit montrer le mois précédent, écrivez `{debut_mois_precedent}` et `{fin_mois_precedent}` dans ses dates.
 
 **Attention : ce bloc ne filtre par période que les événements.** Les articles (type « post ») sont toujours les plus récents, quelle que soit la période. Pour la rubrique « À venir », réglez donc ses types de contenu sur `evenement` seulement. Sinon, un ancien article comme « Portes ouvertes Fablab » peut s'y glisser.

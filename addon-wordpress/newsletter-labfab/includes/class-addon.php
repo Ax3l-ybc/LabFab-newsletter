@@ -191,6 +191,11 @@ class LabFab_Newsletter_Addon extends NewsletterAddon {
         if (isset($options['period']) && array_key_exists('date_from', $options)) {
             $options['period'] = 'custom';
         }
+        // En-tête des blocs lfnb : la date affichée (« novembre 2026 ») est écrite à la main dans le
+        // template. Sans mot-clé, on la remplace par le mois de la lettre (« décembre 2026 »).
+        if (($options['block_id'] ?? '') === 'lfnb-header' && isset($options['date']) && strpos((string) $options['date'], '{') === false) {
+            $options['date'] = '{mois} {annee}';
+        }
         foreach ($options as $cle => $valeur) {
             if (is_array($valeur)) {
                 $options[$cle] = self::regler_bloc($valeur, $valeurs);

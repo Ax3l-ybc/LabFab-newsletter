@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Newsletter - LabFab automatique
  * Description: Addon pour The Newsletter Plugin. Chaque mois, prépare la lettre du LabFab à partir d'un template de Newsletter → Templates réglé pour le bon mois, envoie un test, puis la programme pour tous les abonné·es.
- * Version: 3.1.1
+ * Version: 3.1.2
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Requires Plugins: newsletter
@@ -13,7 +13,7 @@
 
 defined('ABSPATH') || exit;
 
-define('LABFAB_NL_VERSION', '3.1.1');
+define('LABFAB_NL_VERSION', '3.1.2');
 define('LABFAB_NL_DIR', __DIR__);
 
 // The Newsletter Plugin annonce qu'il est chargé : on démarre l'addon à ce moment-là.

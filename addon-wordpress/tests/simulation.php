@@ -169,7 +169,7 @@ function bloc_template($options) { return '<table data-json="' . esc_attr(base64
 Newsletter::instance()->templates[50] = (object) ['id' => 50, 'editor' => 2, 'type' => 'composer_template',
     'subject' => 'La lettre du LabFab', 'options' => ['composer_background' => '#f4f4f0', 'preheader' => 'Les rendez-vous de {mois}'],
     'message' => '<html><body>'
-        . bloc_template(['block_id' => 'lfnb-header', 'title' => 'La lettre du', 'date' => '{mois} {annee}'])
+        . bloc_template(['block_id' => 'lfnb-header', 'title' => 'La lettre du', 'date' => 'novembre 2026'])
         . bloc_template(['block_id' => 'lfnb-texte-bouton', 'text' => '{edito}'])
         . bloc_template(['block_id' => 'lfnb-titre-section', 'title' => 'Ce qui s\'est passé en {mois_precedent}'])
         . bloc_template(['block_id' => 'lfnb-articles-requete', 'period' => 'custom', 'date_from' => '{debut_mois_precedent}', 'date_to' => '{fin_mois_precedent}'])
@@ -256,7 +256,8 @@ verifier('envoi le 1er décembre à 9 h', $e && (int) $e->send_on === $envoi->ge
 verifier('objet « La lettre du LabFab – décembre 2026 »', $e && $e->subject === 'La lettre du LabFab – décembre 2026', $e->subject ?? '');
 verifier('éditeur par blocs, type message', $e && $e->editor === 2 && $e->type === 'message');
 verifier('destinataires : abonné·es confirmé·es', $e && $e->query === "select * from wp_newsletter where status='C'" && $e->total === 213);
-verifier('en-tête du template réglé sur « décembre 2026 »', $e && str_contains($e->message, '<span class="date">décembre 2026</span>'));
+verifier('en-tête réglé sur « décembre 2026 », bien que le template dise « novembre 2026 »', $e && str_contains($e->message, '<span class="date">décembre 2026</span>')
+    && !str_contains($e->message, 'novembre 2026'));
 verifier('titres du template réglés', $e && str_contains($e->message, 'À venir en décembre') && str_contains($e->message, 'Ce qui s\'est passé en novembre'));
 verifier('période du bloc de contenu : décembre', $e && str_contains($e->message, '<li>Atelier Presse DIY (mer. 9 déc.)</li>'));
 $periodes = [];
@@ -314,6 +315,7 @@ verifier('pas de nouvelle lettre automatique', count($tnp->emails) === 4);
 $r = $addon->preparer('2027-01', 'programmer', 'manuel');
 $e = $tnp->get_email(5);
 verifier('lettre de janvier programmée', $e && $e->status === 'sending' && $e->subject === 'La lettre du LabFab – janvier 2027', $r['message']);
+verifier('en-tête « janvier 2027 »', $e && str_contains($e->message, '<span class="date">janvier 2027</span>'));
 verifier('« Ce qui s\'est passé en décembre » montre l\'Atelier Presse DIY', $e && str_contains($e->message, 'Ce qui s\'est passé en décembre')
     && preg_match('#passé en décembre</h2>.*?<li>Atelier Presse DIY#s', $e->message));
 
